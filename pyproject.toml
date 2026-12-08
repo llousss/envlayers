@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "envlayers"
+dynamic = ["version"]
+description = "Layered .env loading: process env > local .env > nearest shared env file, with path resolution and value-free logging."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matheus Lima" }]
+keywords = ["dotenv", "env", "environment", "configuration", "settings", "12factor"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: System :: Systems Administration",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/llousss/envlayers"
+Issues = "https://github.com/llousss/envlayers/issues"
+Changelog = "https://github.com/llousss/envlayers/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/envlayers/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/envlayers"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
