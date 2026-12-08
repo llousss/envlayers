@@ -53,6 +53,7 @@ def find_shared_file(
     pointer_var: Optional[str] = DEFAULT_POINTER_VAR,
     max_depth: int = DEFAULT_MAX_DEPTH,
     environ: Optional[Mapping[str, str]] = None,
+    check_permissions: bool = True,
 ) -> Optional[Path]:
     """Return the shared env file that :func:`load` would use, or ``None``.
 
@@ -64,6 +65,13 @@ def find_shared_file(
     Otherwise ``shared_name`` is looked for in ``base_dir`` and in up to
     ``max_depth`` parent folders; the nearest one wins. The search stops at
     the filesystem root.
+
+    With ``check_permissions`` (the default), on POSIX systems a shared file
+    that is not owned by the current user or root, or that is writable by
+    group or others, is refused with a warning and ``None`` is returned: a
+    file planted in a shared parent folder (``/tmp``, a shared mount) must not
+    be able to inject variables such as ``HTTPS_PROXY``. Windows ACLs are not
+    checked; see the README.
     """
     if not isinstance(max_depth, int) or max_depth < 0:
         raise ValueError("max_depth must be a non-negative integer")
@@ -75,7 +83,7 @@ def find_shared_file(
         if explicit:
             path = os.path.abspath(os.path.join(base, explicit))
             if os.path.isfile(path):
-                return Path(path)
+                return Path(path) if _trusted(path, check_permissions) else None
             log.warning("envlayers: %s points to a file that does not exist: %s", pointer_var, path)
             return None
 
@@ -83,7 +91,7 @@ def find_shared_file(
     for _ in range(max_depth + 1):
         candidate = os.path.join(folder, shared_name)
         if os.path.isfile(candidate):
-            return Path(candidate)
+            return Path(candidate) if _trusted(candidate, check_permissions) else None
         parent = os.path.dirname(folder)
         if parent == folder:  # filesystem root
             break
@@ -101,6 +109,7 @@ def load(
     path_keys: PathKeys = (),
     environ: Optional[MutableMapping[str, str]] = None,
     parser: Optional[Parser] = None,
+    check_permissions: bool = True,
 ) -> LoadResult:
     """Fill ``environ`` (``os.environ`` by default) with the keys it is missing.
 
@@ -123,13 +132,23 @@ def load(
     ``parser`` replaces the built-in parser; it receives a file path and
     returns ``{key: value_or_None}`` (``dotenv.dotenv_values`` fits).
 
-    Only file paths are logged, never values.
+    ``check_permissions`` is passed to :func:`find_shared_file`.
+
+    A value containing a NUL character cannot be stored in the process
+    environment; that key is skipped with a warning naming the key and the file.
+
+    Only file paths and key names are logged, never values.
     """
     env = os.environ if environ is None else environ
     base = os.path.abspath(os.fspath(base_dir))
     read = parser or parse_env_file
     shared = find_shared_file(
-        base, shared_name, pointer_var=pointer_var, max_depth=max_depth, environ=env
+        base,
+        shared_name,
+        pointer_var=pointer_var,
+        max_depth=max_depth,
+        environ=env,
+        check_permissions=check_permissions,
     )
 
     files: List[str] = []
@@ -143,6 +162,9 @@ def load(
         files.append(candidate)
         for key, value in read(candidate).items():
             if value is None or key in env:
+                continue
+            if "\x00" in key or "\x00" in value:
+                log.warning("envlayers: skipping %r in %s: NUL character", key.replace("\x00", ""), candidate)
                 continue
             env[key] = value
             sources[key] = Path(candidate)
@@ -185,3 +207,18 @@ def _resolve_paths(
             if os.path.isfile(candidate):
                 env[key] = candidate
                 break
+
+
+def _trusted(path: str, check: bool) -> bool:
+    """POSIX only: refuse a shared file another user could have written."""
+    if not check or os.name == "nt" or not hasattr(os, "geteuid"):
+        return True
+    st = os.stat(path)
+    if st.st_uid not in (os.geteuid(), 0) or st.st_mode & 0o022:
+        log.warning(
+            "envlayers: ignoring %s: it must be owned by the current user or root "
+            "and not writable by group or others",
+            path,
+        )
+        return False
+    return True

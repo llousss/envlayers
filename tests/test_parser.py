@@ -81,3 +81,21 @@ def test_utf8_values(tmp_path):
     path = tmp_path / "x.env"
     path.write_text('NAME="São Paulo"\n', encoding="utf-8")
     assert parse_env_file(path) == {"NAME": "São Paulo"}
+
+
+def test_unclosed_quote_is_linear(caplog):
+    # used to rescan the whole body for every appended line (quadratic)
+    import time
+
+    text = 'A="' + "\n".join(["x" * 10] * 20000) + "\nB=1\n"
+    start = time.perf_counter()
+    with caplog.at_level(logging.WARNING, logger="envlayers"):
+        values = parse_env_text(text)
+    assert time.perf_counter() - start < 2
+    assert "A" not in values
+    assert "unparsable line 1" in caplog.text
+
+
+def test_escaped_newline_inside_multiline_value():
+    # a backslash right before the line break escapes it (same result as before the fix)
+    assert parse_env_text('A="one\\\ntwo"\n') == {"A": "one\\\ntwo"}

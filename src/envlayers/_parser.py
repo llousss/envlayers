@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 log = logging.getLogger("envlayers")
 
@@ -70,11 +70,13 @@ def parse_env_text(text: str, *, source: str = "<string>") -> Dict[str, Optional
         if stripped[:1] in ("'", '"'):
             quote = stripped[0]
             body = stripped[1:]
-            end = _closing_quote(body, quote)
+            # resume the scan where it stopped: rescanning from the start made an
+            # unclosed quote quadratic in the size of the rest of the file
+            end, pos = _closing_quote(body, quote)
             while end < 0 and i < len(lines):
                 body += "\n" + lines[i]
                 i += 1
-                end = _closing_quote(body, quote)
+                end, pos = _closing_quote(body, quote, pos)
             tail = body[end + 1:].strip() if end >= 0 else ""
             if end < 0 or (tail and not tail.startswith("#")):
                 _skip(source, lineno)
@@ -94,17 +96,18 @@ def parse_env_file(path: Union[str, "os.PathLike[str]"]) -> Dict[str, Optional[s
         return parse_env_text(handle.read(), source=os.fspath(path))
 
 
-def _closing_quote(body: str, quote: str) -> int:
-    j = 0
+def _closing_quote(body: str, quote: str, start: int = 0) -> Tuple[int, int]:
+    """Index of the closing quote (or -1), and where to resume if more text is appended."""
+    j = start
     while j < len(body):
         char = body[j]
         if char == "\\":
             j += 2
             continue
         if char == quote:
-            return j
+            return j, j
         j += 1
-    return -1
+    return -1, j
 
 
 def _unescape(raw: str, quote: str) -> str:

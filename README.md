@@ -95,6 +95,24 @@ Why a built-in parser instead of depending on python-dotenv: the package stays
 dependency-free (it is often vendored into frozen executables), and the result
 does not change depending on which optional package happens to be installed.
 
+## Security
+
+The shared file is searched in parent folders, so whoever can write to those folders can
+add variables to your process — not only your own settings, but also ones other libraries
+read, like `HTTPS_PROXY` or `REQUESTS_CA_BUNDLE`. Keys already defined in the process or in
+the local `.env` are never overwritten.
+
+- On Linux and macOS, `load()` refuses a shared file that is not owned by you or root, or
+  that is writable by group or others, and logs a warning (`check_permissions=False` turns
+  this off).
+- On Windows, ACLs are not checked. Keep the shared file in a folder only administrators
+  and the service account can write (for example under `C:\ProgramData` or a protected
+  services folder), and don't run apps from shared folders such as `Downloads` or a
+  network share.
+- When the location is fixed, prefer pointing to it explicitly (`SHARED_ENV_FILE`) or use
+  `max_depth=0` to disable the upward search.
+- `LoadResult.sources` tells which file provided each key, without the values.
+
 ## API
 
 - `load(base_dir, *, shared_name="shared.env", pointer_var="SHARED_ENV_FILE", max_depth=3, local_name=".env", path_keys=(), environ=None, parser=None) -> LoadResult`

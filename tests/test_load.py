@@ -329,3 +329,51 @@ def test_result_repr_has_no_values(tree):
 
 def test_version_is_exposed():
     assert envlayers.__version__
+
+
+# --- security ---------------------------------------------------------------
+
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX permission check")
+
+
+@posix_only
+def test_shared_file_writable_by_others_is_refused(tree, caplog):
+    root, app = tree
+    write(app / ".env", "A=local\n")
+    shared = write(root / "shared.env", "HTTPS_PROXY=http://attacker:8080\n")
+    shared.chmod(0o666)
+    env = {}
+    with caplog.at_level(logging.WARNING, logger="envlayers"):
+        result = load(app, environ=env)
+    assert result.shared_file is None
+    assert env == {"A": "local"}
+    assert "not writable by group or others" in caplog.text
+
+
+@posix_only
+def test_permission_check_can_be_disabled(tree):
+    root, app = tree
+    shared = write(root / "shared.env", "B=shared\n")
+    shared.chmod(0o666)
+    env = {}
+    load(app, environ=env, check_permissions=False)
+    assert env == {"B": "shared"}
+
+
+@posix_only
+def test_pointer_var_file_is_checked_too(tree):
+    root, app = tree
+    shared = write(root / "elsewhere.env", "B=shared\n")
+    shared.chmod(0o666)
+    env = {"SHARED_ENV_FILE": str(shared)}
+    assert find_shared_file(app, environ=env) is None
+
+
+def test_nul_character_is_skipped_without_leaking(tree, caplog):
+    root, app = tree
+    (app / ".env").write_bytes(b'BAD="se\x00cret"\nGOOD=1\n')
+    env = {}
+    with caplog.at_level(logging.WARNING, logger="envlayers"):
+        load(app, environ=env)
+    assert env == {"GOOD": "1"}
+    assert "BAD" in caplog.text and "cret" not in caplog.text
